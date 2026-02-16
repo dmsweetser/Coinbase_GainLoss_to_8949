@@ -8,29 +8,13 @@ from reportlab.lib.colors import black
 
 from pdfrw import PdfReader, PdfWriter, PdfDict, PdfName, PdfObject
 from pypdf import PdfReader as PyPdfReader, PdfWriter as PyPdfWriter
+from PyPDF2 import PdfFileMerger as PdfMerger
 
 
 INPUT_DIR = "input"
 OUTPUT_DIR = "output"
 PAGE_WIDTH, PAGE_HEIGHT = letter
 TEMPLATE_PATH = os.path.join(OUTPUT_DIR, "f8949_template_fillable.pdf")
-
-def flatten_pdf(input_path, output_path):
-    """
-    Flatten a filled PDF by rendering field appearances into static content.
-    This removes AcroForm fields entirely so merging works correctly.
-    """
-    from pdfrw import PdfReader, PdfWriter
-
-    pdf = PdfReader(input_path)
-
-    # Remove AcroForm so fields become static
-    if hasattr(pdf.Root, "AcroForm"):
-        pdf.Root.AcroForm = None
-
-    writer = PdfWriter()
-    writer.trailer = pdf
-    writer.write(output_path)
 
 # ------------------------------------------------------------
 # 0. Directories
@@ -295,13 +279,9 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
         short_terms = short_terms[max_rows:]
 
         st_page_num += 1
-        filled = os.path.join(OUTPUT_DIR, f"st_page_{st_page_num}_filled.pdf")
-        flat = os.path.join(OUTPUT_DIR, f"st_page_{st_page_num}.pdf")
-
-        fill_full_template(template_path, filled, chunk, "ST")
-        flatten_pdf(filled, flat)
-
-        pages.append(flat)
+        out = os.path.join(OUTPUT_DIR, f"st_page_{st_page_num}.pdf")
+        fill_full_template(template_path, out, chunk, "ST")
+        pages.append(out)
 
     # Long-term pages next
     lt_page_num = 0
@@ -310,23 +290,20 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
         long_terms = long_terms[max_rows:]
 
         lt_page_num += 1
-        filled = os.path.join(OUTPUT_DIR, f"lt_page_{lt_page_num}_filled.pdf")
-        flat = os.path.join(OUTPUT_DIR, f"lt_page_{lt_page_num}.pdf")
+        out = os.path.join(OUTPUT_DIR, f"lt_page_{lt_page_num}.pdf")
+        fill_full_template(template_path, out, chunk, "LT")
+        pages.append(out)
 
-        fill_full_template(template_path, filled, chunk, "LT")
-        flatten_pdf(filled, flat)
+    # ------------------------------------------------------------
+    # NEW MERGER MODE (drop-in replacement)
+    # ------------------------------------------------------------
+    merger = PdfMerger()
 
-        pages.append(flat)
-
-    # Concatenate flattened PDFs
-    writer = PyPdfWriter()
     for p in pages:
-        reader = PyPdfReader(p)
-        for page in reader.pages:
-            writer.add_page(page)
+        merger.append(p)
 
-    with open(output_pdf_path, "wb") as f:
-        writer.write(f)
+    merger.write(output_pdf_path)
+    merger.close()
 
     print(f"Created multi-page Form 8949: {output_pdf_path}")
 
