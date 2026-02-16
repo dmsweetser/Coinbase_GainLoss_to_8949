@@ -24,7 +24,6 @@ def ensure_dirs():
     os.makedirs(INPUT_DIR, exist_ok=True)
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-
 # ------------------------------------------------------------
 # 1. Build fillable Form 8949 template (if missing)
 # ------------------------------------------------------------
@@ -37,7 +36,6 @@ def draw_header(c, title, year="2025"):
     c.drawString(40, PAGE_HEIGHT - 70, title)
     c.drawString(40, PAGE_HEIGHT - 85, "Department of the Treasury — Internal Revenue Service")
     c.drawString(40, PAGE_HEIGHT - 100, "Sales and Other Dispositions of Capital Assets")
-
 
 def draw_checkboxes_short_term(c):
     c.setFont("Helvetica", 9)
@@ -66,7 +64,6 @@ def draw_checkboxes_short_term(c):
         c.drawString(60, y + 1, label)
         y -= 16
 
-
 def draw_checkboxes_long_term(c):
     c.setFont("Helvetica", 9)
     y = PAGE_HEIGHT - 140
@@ -93,7 +90,6 @@ def draw_checkboxes_long_term(c):
         )
         c.drawString(60, y + 1, label)
         y -= 16
-
 
 def draw_table_and_fields(c, prefix, start_y):
     c.setFont("Helvetica-Bold", 8)
@@ -129,7 +125,6 @@ def draw_table_and_fields(c, prefix, start_y):
         c.acroForm.textfield(name=f"{prefix}_Adj_{i}",      x=480, y=row_y + 2, width=55, height=14, fontSize=7)
         c.acroForm.textfield(name=f"{prefix}_Gain_{i}",     x=540, y=row_y + 2, width=55, height=14, fontSize=7)
 
-
 def build_fillable_8949_template(path=TEMPLATE_PATH):
     c = canvas.Canvas(path, pagesize=letter)
 
@@ -148,12 +143,10 @@ def build_fillable_8949_template(path=TEMPLATE_PATH):
     c.save()
     print(f"Created fillable Form 8949 template: {path}")
 
-
 def ensure_template(path=TEMPLATE_PATH):
     if not os.path.exists(path):
         build_fillable_8949_template(path)
     return path
-
 
 # ------------------------------------------------------------
 # 2. Read Coinbase Gain/Loss CSV
@@ -206,10 +199,10 @@ def extract_1099_da_csv(csv_path):
                 "cost_basis": to_float(basis),
                 "gain_loss": to_float(gain),
                 "holding_days": to_int(holding_days),
+                "date_sold_obj": sold,  # Keep original date for sorting
             })
 
     return transactions
-
 
 # ------------------------------------------------------------
 # 3. Classify short-term vs long-term
@@ -220,7 +213,6 @@ def classify_transactions(transactions):
         days = t["holding_days"]
         t["term"] = "short" if (days is None or days <= 365) else "long"
     return transactions
-
 
 # ------------------------------------------------------------
 # 4. Fill a full template (ST or LT) and keep both pages
@@ -260,36 +252,41 @@ def fill_full_template(template_path, output_path, rows, prefix):
     writer.trailer = pdf
     writer.write(output_path)
 
-
 # ------------------------------------------------------------
 # 5. Generate multi-page 8949 (ST pages, then LT pages)
 # ------------------------------------------------------------
 
 def generate_multi_page_8949(template_path, output_pdf_path, transactions):
+    # Sort all transactions by date sold (oldest to newest)
+    transactions.sort(key=lambda x: x["date_sold_obj"])
+
+    # Separate short-term and long-term, maintaining order
     short_terms = [t for t in transactions if t["term"] == "short"]
     long_terms = [t for t in transactions if t["term"] == "long"]
 
     max_rows = 14
 
-    # Short-term pages first
+    # Short-term pages first (oldest to newest)
     st_page_num = 0
     while short_terms:
         chunk = short_terms[:max_rows]
         short_terms = short_terms[max_rows:]
 
-        st_page_num += 1
-        out = os.path.join(OUTPUT_DIR, f"partial_st_page_{st_page_num}.pdf")
-        fill_full_template(template_path, out, chunk, "ST")
+        if len(chunk) > 0:  # Only create page if there are transactions
+            st_page_num += 1
+            out = os.path.join(OUTPUT_DIR, f"partial_st_page_{st_page_num}.pdf")
+            fill_full_template(template_path, out, chunk, "ST")
 
-    # Long-term pages next
+    # Long-term pages next (oldest to newest)
     lt_page_num = 0
     while long_terms:
         chunk = long_terms[:max_rows]
         long_terms = long_terms[max_rows:]
 
-        lt_page_num += 1
-        out = os.path.join(OUTPUT_DIR, f"partial_lt_page_{lt_page_num}.pdf")
-        fill_full_template(template_path, out, chunk, "LT")
+        if len(chunk) > 0:  # Only create page if there are transactions
+            lt_page_num += 1
+            out = os.path.join(OUTPUT_DIR, f"partial_lt_page_{lt_page_num}.pdf")
+            fill_full_template(template_path, out, chunk, "LT")
 
     input_pattern = "output/partial_*.pdf"
     output_dir = "output"
@@ -301,7 +298,7 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
         print("No files found.")
     else:
         command = ["pdfunite"] + pdf_files + [output_file]
-        
+
         try:
             # Run merge
             subprocess.run(command, check=True)
@@ -310,7 +307,7 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
             # Delete originals
             for f in pdf_files:
                 os.remove(f)
-            print("Original 'st_' files have been deleted.")
+            print("Original 'partial_' files have been deleted.")
 
         except subprocess.CalledProcessError as e:
             print(f"Merge failed; original files preserved. Error: {e}")
@@ -349,7 +346,6 @@ def write_8949_csv(output_csv, transactions):
 
     print(f"Wrote CSV: {output_csv}")
 
-
 # ------------------------------------------------------------
 # 7. CLI
 # ------------------------------------------------------------
@@ -382,7 +378,6 @@ def main():
 
     print("Generating multi-page 8949 PDF...")
     generate_multi_page_8949(template_path, args.output_pdf, transactions)
-
 
 if __name__ == "__main__":
     main()
