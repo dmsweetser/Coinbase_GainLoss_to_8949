@@ -15,6 +15,22 @@ OUTPUT_DIR = "output"
 PAGE_WIDTH, PAGE_HEIGHT = letter
 TEMPLATE_PATH = os.path.join(OUTPUT_DIR, "f8949_template_fillable.pdf")
 
+def flatten_pdf(input_path, output_path):
+    """
+    Flatten a filled PDF by rendering field appearances into static content.
+    This removes AcroForm fields entirely so merging works correctly.
+    """
+    from pdfrw import PdfReader, PdfWriter
+
+    pdf = PdfReader(input_path)
+
+    # Remove AcroForm so fields become static
+    if hasattr(pdf.Root, "AcroForm"):
+        pdf.Root.AcroForm = None
+
+    writer = PdfWriter()
+    writer.trailer = pdf
+    writer.write(output_path)
 
 # ------------------------------------------------------------
 # 0. Directories
@@ -279,9 +295,13 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
         short_terms = short_terms[max_rows:]
 
         st_page_num += 1
-        out = os.path.join(OUTPUT_DIR, f"st_page_{st_page_num}.pdf")
-        fill_full_template(template_path, out, chunk, "ST")
-        pages.append(out)
+        filled = os.path.join(OUTPUT_DIR, f"st_page_{st_page_num}_filled.pdf")
+        flat = os.path.join(OUTPUT_DIR, f"st_page_{st_page_num}.pdf")
+
+        fill_full_template(template_path, filled, chunk, "ST")
+        flatten_pdf(filled, flat)
+
+        pages.append(flat)
 
     # Long-term pages next
     lt_page_num = 0
@@ -290,11 +310,15 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
         long_terms = long_terms[max_rows:]
 
         lt_page_num += 1
-        out = os.path.join(OUTPUT_DIR, f"lt_page_{lt_page_num}.pdf")
-        fill_full_template(template_path, out, chunk, "LT")
-        pages.append(out)
+        filled = os.path.join(OUTPUT_DIR, f"lt_page_{lt_page_num}_filled.pdf")
+        flat = os.path.join(OUTPUT_DIR, f"lt_page_{lt_page_num}.pdf")
 
-    # Concatenate PDFs directly (no page extraction)
+        fill_full_template(template_path, filled, chunk, "LT")
+        flatten_pdf(filled, flat)
+
+        pages.append(flat)
+
+    # Concatenate flattened PDFs
     writer = PyPdfWriter()
     for p in pages:
         reader = PyPdfReader(p)
