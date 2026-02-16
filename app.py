@@ -291,7 +291,7 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
         out = os.path.join(OUTPUT_DIR, f"partial_lt_page_{lt_page_num}.pdf")
         fill_full_template(template_path, out, chunk, "LT")
 
-    input_pattern = "partial_*.pdf"
+    input_pattern = "output/partial_*.pdf"
     output_dir = "output"
     output_file = os.path.join(output_dir, "filled_8949.pdf")
 
