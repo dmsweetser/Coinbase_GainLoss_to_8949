@@ -8,7 +8,7 @@ from reportlab.lib.colors import black
 
 from pdfrw import PdfReader, PdfWriter, PdfDict, PdfName, PdfObject
 from pypdf import PdfReader as PyPdfReader, PdfWriter as PyPdfWriter
-from PyPDF2 import PdfFileMerger as PdfMerger
+from PyPDF2 import PdfMerger
 
 
 INPUT_DIR = "input"
