@@ -6,10 +6,10 @@ from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.colors import black
 
-from pdfrw import PdfReader, PdfWriter, PdfDict, PdfName, PdfObject
-from pypdf import PdfReader as PyPdfReader, PdfWriter as PyPdfWriter
-from PyPDF2 import PdfMerger
+from pdfrw import PdfReader, PdfWriter, PdfDict, PdfObject
 
+import subprocess
+import glob
 
 INPUT_DIR = "input"
 OUTPUT_DIR = "output"
@@ -269,7 +269,6 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
     short_terms = [t for t in transactions if t["term"] == "short"]
     long_terms = [t for t in transactions if t["term"] == "long"]
 
-    pages = []
     max_rows = 14
 
     # Short-term pages first
@@ -279,9 +278,8 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
         short_terms = short_terms[max_rows:]
 
         st_page_num += 1
-        out = os.path.join(OUTPUT_DIR, f"st_page_{st_page_num}.pdf")
+        out = os.path.join(OUTPUT_DIR, f"partial_st_page_{st_page_num}.pdf")
         fill_full_template(template_path, out, chunk, "ST")
-        pages.append(out)
 
     # Long-term pages next
     lt_page_num = 0
@@ -290,20 +288,34 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
         long_terms = long_terms[max_rows:]
 
         lt_page_num += 1
-        out = os.path.join(OUTPUT_DIR, f"lt_page_{lt_page_num}.pdf")
+        out = os.path.join(OUTPUT_DIR, f"partial_lt_page_{lt_page_num}.pdf")
         fill_full_template(template_path, out, chunk, "LT")
-        pages.append(out)
 
-    # ------------------------------------------------------------
-    # NEW MERGER MODE (drop-in replacement)
-    # ------------------------------------------------------------
-    merger = PdfMerger()
+    input_pattern = "partial_*.pdf"
+    output_dir = "output"
+    output_file = os.path.join(output_dir, "merged_st_files.pdf")
 
-    for p in pages:
-        merger.append(p)
+    pdf_files = sorted(glob.glob(input_pattern))
 
-    merger.write(output_pdf_path)
-    merger.close()
+    if not pdf_files:
+        print("No files starting with 'st_' found.")
+    else:
+        command = ["pdfunite"] + pdf_files + [output_file]
+        
+        try:
+            # Run merge
+            subprocess.run(command, check=True)
+            print(f"Successfully merged {len(pdf_files)} files into {output_file}")
+
+            # Delete originals
+            for f in pdf_files:
+                os.remove(f)
+            print("Original 'st_' files have been deleted.")
+
+        except subprocess.CalledProcessError as e:
+            print(f"Merge failed; original files preserved. Error: {e}")
+        except OSError as e:
+            print(f"Merge succeeded, but error deleting files: {e}")
 
     print(f"Created multi-page Form 8949: {output_pdf_path}")
 

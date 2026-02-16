@@ -1,4 +1,2 @@
 pdfrw
-pypdf
 reportlab
-pypdf2
