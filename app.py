@@ -293,12 +293,12 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
 
     input_pattern = "partial_*.pdf"
     output_dir = "output"
-    output_file = os.path.join(output_dir, "merged_st_files.pdf")
+    output_file = os.path.join(output_dir, "filled_8949.pdf")
 
     pdf_files = sorted(glob.glob(input_pattern))
 
     if not pdf_files:
-        print("No files starting with 'st_' found.")
+        print("No files found.")
     else:
         command = ["pdfunite"] + pdf_files + [output_file]
         
