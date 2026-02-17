@@ -6,6 +6,12 @@ from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.colors import black
 
+from PyPDF2 import PdfMerger
+import io
+from reportlab.pdfgen.canvas import Canvas
+from pdfrw import PageMerge
+
+
 from pdfrw import PdfReader, PdfWriter, PdfDict, PdfObject
 
 import subprocess
@@ -29,13 +35,17 @@ def ensure_dirs():
 # ------------------------------------------------------------
 
 def draw_header(c, title, year="2025"):
-    c.setFont("Helvetica-Bold", 14)
-    c.drawString(40, PAGE_HEIGHT - 50, f"Form 8949 ({year})")
+    top = PAGE_HEIGHT - 50
 
-    c.setFont("Helvetica", 10)
-    c.drawString(40, PAGE_HEIGHT - 70, title)
-    c.drawString(40, PAGE_HEIGHT - 85, "Department of the Treasury — Internal Revenue Service")
-    c.drawString(40, PAGE_HEIGHT - 100, "Sales and Other Dispositions of Capital Assets")
+    c.setFont("Helvetica-Bold", 16)
+    c.drawString(40, top, f"Form 8949 ({year})")
+
+    c.setFont("Helvetica", 11)
+    c.drawString(40, top - 22, title)
+
+    c.setFont("Helvetica", 9)
+    c.drawString(40, top - 42, "Department of the Treasury — Internal Revenue Service")
+    c.drawString(40, top - 58, "Sales and Other Dispositions of Capital Assets")
 
 def draw_checkboxes_short_term(c):
     c.setFont("Helvetica", 9)
@@ -51,18 +61,24 @@ def draw_checkboxes_short_term(c):
     ]
 
     for name, label in boxes:
+        # Draw crisp checkbox square
+        c.setLineWidth(1)
+        c.rect(40, y, 12, 12, stroke=1, fill=0)
+
+        # Invisible AcroForm checkbox overlay
         c.acroForm.checkbox(
             name=name,
             x=40, y=y,
-            size=10,
+            size=12,
             buttonStyle="check",
-            borderWidth=1,
-            borderColor=black,
+            borderWidth=0,
+            borderColor=None,
             fillColor=None,
-            textColor=black,
+            textColor=None,
         )
-        c.drawString(60, y + 1, label)
-        y -= 16
+
+        c.drawString(60, y + 2, label)
+        y -= 18
 
 def draw_checkboxes_long_term(c):
     c.setFont("Helvetica", 9)
@@ -78,44 +94,69 @@ def draw_checkboxes_long_term(c):
     ]
 
     for name, label in boxes:
+        c.setLineWidth(1)
+        c.rect(40, y, 12, 12, stroke=1, fill=0)
+
         c.acroForm.checkbox(
             name=name,
             x=40, y=y,
-            size=10,
+            size=12,
             buttonStyle="check",
-            borderWidth=1,
-            borderColor=black,
+            borderWidth=0,
+            borderColor=None,
             fillColor=None,
-            textColor=black,
+            textColor=None,
         )
-        c.drawString(60, y + 1, label)
-        y -= 16
+
+        c.drawString(60, y + 2, label)
+        y -= 18
 
 def draw_table_and_fields(c, prefix, start_y):
-    c.setFont("Helvetica-Bold", 8)
-
-    headers = [
-        ("Description of property", 40),
-        ("Date acquired", 200),
-        ("Date sold", 260),
-        ("Proceeds", 320),
-        ("Cost basis", 380),
-        ("Code", 440),
-        ("Adjustment", 480),
-        ("Gain (loss)", 540),
+    # Column definitions (x, width)
+    cols = [
+        ("Desc", 40, 150),
+        ("Acq", 200, 55),
+        ("Sold", 260, 55),
+        ("Proceeds", 320, 55),
+        ("Basis", 380, 55),
+        ("Code", 440, 35),
+        ("Adj", 480, 55),
+        ("Gain", 540, 55),
     ]
 
+    # Draw headers
+    c.setFont("Helvetica-Bold", 8)
     y = start_y
-    for text, x in headers:
-        c.drawString(x, y, text)
 
+    for label, x, width in cols:
+        header = {
+            "Desc": "Description of property",
+            "Acq": "Date acquired",
+            "Sold": "Date sold",
+            "Proceeds": "Proceeds",
+            "Basis": "Cost basis",
+            "Code": "Code",
+            "Adj": "Adjustment",
+            "Gain": "Gain (loss)",
+        }[label]
+
+        c.drawString(x, y, header)
+        c.line(x, y - 2, x + width, y - 2)
+
+    # Row spacing
     row_h = 18
-    y -= 8
+    y -= 10
+
+    # Draw rows + fields
+    c.setFont("Helvetica", 7)
 
     for i in range(1, 15):
         row_y = y - (i * row_h)
+
+        # Horizontal row line
         c.line(40, row_y, PAGE_WIDTH - 40, row_y)
 
+        # Text fields (pixel aligned)
         c.acroForm.textfield(name=f"{prefix}_Desc_{i}", x=40,  y=row_y + 2, width=150, height=14, fontSize=7)
         c.acroForm.textfield(name=f"{prefix}_Acq_{i}",  x=200, y=row_y + 2, width=55,  height=14, fontSize=7)
         c.acroForm.textfield(name=f"{prefix}_Sold_{i}", x=260, y=row_y + 2, width=55,  height=14, fontSize=7)
@@ -131,13 +172,13 @@ def build_fillable_8949_template(path=TEMPLATE_PATH):
     # Page 1 — Short-term
     draw_header(c, "Part I — Short-Term Capital Gains and Losses")
     draw_checkboxes_short_term(c)
-    draw_table_and_fields(c, "ST", PAGE_HEIGHT - 230)
+    draw_table_and_fields(c, "ST", PAGE_HEIGHT - 240)
     c.showPage()
 
     # Page 2 — Long-term
     draw_header(c, "Part II — Long-Term Capital Gains and Losses")
     draw_checkboxes_long_term(c)
-    draw_table_and_fields(c, "LT", PAGE_HEIGHT - 230)
+    draw_table_and_fields(c, "LT", PAGE_HEIGHT - 240)
     c.showPage()
 
     c.save()
@@ -220,10 +261,18 @@ def classify_transactions(transactions):
 
 def fill_full_template(template_path, output_path, rows, prefix):
     """
-    Fills either ST_* or LT_* fields in the full 2-page template,
-    preserves AcroForm, and sets NeedAppearances so values render.
+    Fills either ST_* or LT_* fields in the template,
+    keeps only the relevant page, flattens the PDF,
+    and writes a single-page flattened PDF.
     """
     pdf = PdfReader(template_path)
+
+    # ST = page 0, LT = page 1
+    page_index = 0 if prefix == "ST" else 1
+
+    # *** CRITICAL FIX ***
+    # Remove all pages except the one we want BEFORE flattening
+    pdf.pages = [pdf.pages[page_index]]
 
     # Map field names
     fields = {f.T[1:-1]: f for f in pdf.Root.AcroForm.Fields if f.T}
@@ -243,14 +292,59 @@ def fill_full_template(template_path, output_path, rows, prefix):
             if field_name in fields:
                 fields[field_name].V = str(value)
 
-    # Ensure appearances are regenerated by viewers
+    # Ensure NeedAppearances
     if not hasattr(pdf.Root, "AcroForm") or pdf.Root.AcroForm is None:
         pdf.Root.AcroForm = PdfDict()
     pdf.Root.AcroForm.update(PdfDict(NeedAppearances=PdfObject("true")))
 
-    writer = PdfWriter()
-    writer.trailer = pdf
-    writer.write(output_path)
+    # Write filled (but not flattened) PDF to temp buffer
+    temp_path = output_path + ".tmp"
+    PdfWriter().write(temp_path, pdf)
+
+    # Flatten the PDF
+    flatten_pdf(temp_path, output_path)
+
+    # Remove temp file
+    os.remove(temp_path)
+
+def flatten_pdf(input_pdf, output_pdf):
+    """
+    Flattens a PDF by drawing field values onto the page
+    and removing form fields. Guarantees single-page output.
+    """
+    pdf = PdfReader(input_pdf)
+
+    # *** CRITICAL FIX ***
+    # Ensure flattening never resurrects extra pages
+    pdf.pages = [pdf.pages[0]]
+
+    for page in pdf.pages:
+        packet = io.BytesIO()
+        can = Canvas(packet, pagesize=letter)
+
+        annotations = page.Annots or []
+        for annot in annotations:
+            if annot.Subtype == '/Widget' and annot.V:
+                rect = annot.Rect
+                x, y = float(rect[0]), float(rect[1])
+
+                value = annot.V
+                if isinstance(value, str) and value.startswith("("):
+                    value = value[1:-1]
+
+                can.setFont("Helvetica", 8)
+                can.drawString(x + 2, y + 2, str(value))
+
+        can.save()
+        packet.seek(0)
+
+        overlay = PdfReader(packet)
+        PageMerge(page).add(overlay.pages[0]).render()
+
+        # Remove form fields
+        page.Annots = []
+
+    PdfWriter().write(output_pdf, pdf)
 
 # ------------------------------------------------------------
 # 5. Generate multi-page 8949 (ST pages, then LT pages)
@@ -260,59 +354,47 @@ def generate_multi_page_8949(template_path, output_pdf_path, transactions):
     # Sort all transactions by date sold (oldest to newest)
     transactions.sort(key=lambda x: x["date_sold_obj"])
 
-    # Separate short-term and long-term, maintaining order
     short_terms = [t for t in transactions if t["term"] == "short"]
     long_terms = [t for t in transactions if t["term"] == "long"]
 
     max_rows = 14
+    partial_files = []
 
-    # Short-term pages first (oldest to newest)
+    # Short-term pages
     st_page_num = 0
     while short_terms:
         chunk = short_terms[:max_rows]
         short_terms = short_terms[max_rows:]
 
-        if len(chunk) > 0:  # Only create page if there are transactions
-            st_page_num += 1
-            out = os.path.join(OUTPUT_DIR, f"partial_st_page_{st_page_num}.pdf")
-            fill_full_template(template_path, out, chunk, "ST")
+        st_page_num += 1
+        out = os.path.join(OUTPUT_DIR, f"partial_st_page_{st_page_num}.pdf")
+        fill_full_template(template_path, out, chunk, "ST")
+        partial_files.append(out)
 
-    # Long-term pages next (oldest to newest)
+    # Long-term pages
     lt_page_num = 0
     while long_terms:
         chunk = long_terms[:max_rows]
         long_terms = long_terms[max_rows:]
 
-        if len(chunk) > 0:  # Only create page if there are transactions
-            lt_page_num += 1
-            out = os.path.join(OUTPUT_DIR, f"partial_lt_page_{lt_page_num}.pdf")
-            fill_full_template(template_path, out, chunk, "LT")
+        lt_page_num += 1
+        out = os.path.join(OUTPUT_DIR, f"partial_lt_page_{lt_page_num}.pdf")
+        fill_full_template(template_path, out, chunk, "LT")
+        partial_files.append(out)
 
-    input_pattern = "output/partial_*.pdf"
-    output_dir = "output"
-    output_file = os.path.join(output_dir, "filled_8949.pdf")
+    # Merge using PyPDF2
+    merger = PdfMerger()
+    for f in partial_files:
+        # Skip empty PDFs (safety check)
+        if os.path.getsize(f) < 2000:
+            continue
+        merger.append(f)
+    merger.write(output_pdf_path)
+    merger.close()
 
-    pdf_files = sorted(glob.glob(input_pattern))
-
-    if not pdf_files:
-        print("No files found.")
-    else:
-        command = ["pdfunite"] + pdf_files + [output_file]
-
-        try:
-            # Run merge
-            subprocess.run(command, check=True)
-            print(f"Successfully merged {len(pdf_files)} files into {output_file}")
-
-            # Delete originals
-            for f in pdf_files:
-                os.remove(f)
-            print("Original 'partial_' files have been deleted.")
-
-        except subprocess.CalledProcessError as e:
-            print(f"Merge failed; original files preserved. Error: {e}")
-        except OSError as e:
-            print(f"Merge succeeded, but error deleting files: {e}")
+    # Clean up partials
+    for f in partial_files:
+        os.remove(f)
 
     print(f"Created multi-page Form 8949: {output_pdf_path}")
 
