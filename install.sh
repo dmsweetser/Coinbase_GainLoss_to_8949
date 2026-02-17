@@ -31,8 +31,6 @@ fi
 echo "Virtual environment activated successfully."
 echo "Installing required Python packages..."
 
- sudo apt install poppler-utils
-
 # Install required Python packages
 pip install -r requirements.txt
 if [ $? -ne 0 ]; then
