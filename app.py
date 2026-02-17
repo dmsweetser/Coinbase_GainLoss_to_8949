@@ -104,80 +104,180 @@ def cell_style(cell):
 
 def build_excel_8949(output_xlsx, short_terms, long_terms):
     wb = Workbook()
+    ws = wb.active
+    ws.title = "Form 8949"
 
-    # -----------------------------
-    # Sheet 1 — Short-Term
-    # -----------------------------
-    ws1 = wb.active
-    ws1.title = "Short-Term"
+    # ------------------------------------------------------------
+    # Column widths (tuned to IRS proportions)
+    # ------------------------------------------------------------
+    widths = {
+        "A": 36,  # Description
+        "B": 14,  # Date acquired
+        "C": 14,  # Date sold
+        "D": 14,  # Proceeds
+        "E": 14,  # Cost basis
+        "F": 10,  # Code
+        "G": 14,  # Adjustment
+        "H": 14,  # Gain/Loss
+    }
+    for col, w in widths.items():
+        ws.column_dimensions[col].width = w
 
-    ws1["A1"] = "Form 8949 — Short-Term Capital Gains and Losses"
-    ws1["A1"].font = Font(size=16, bold=True)
-    ws1.merge_cells("A1:H1")
+    # ------------------------------------------------------------
+    # IRS Header
+    # ------------------------------------------------------------
+    ws.merge_cells("A1:H1")
+    ws["A1"] = "Form 8949"
+    ws["A1"].font = Font(size=20, bold=True)
+    ws["A1"].alignment = Alignment(horizontal="center")
 
-    headers = [
-        "Description of property",
-        "Date acquired",
-        "Date sold",
-        "Proceeds",
-        "Cost basis",
-        "Code",
-        "Adjustment",
-        "Gain (loss)"
-    ]
+    ws.merge_cells("A2:H2")
+    ws["A2"] = "Sales and Other Dispositions of Capital Assets"
+    ws["A2"].font = Font(size=14)
+    ws["A2"].alignment = Alignment(horizontal="center")
 
-    ws1.append(headers)
-    for col in range(1, 9):
-        header_style(ws1.cell(row=2, column=col))
+    ws.merge_cells("A3:H3")
+    ws["A3"] = "Department of the Treasury — Internal Revenue Service"
+    ws["A3"].alignment = Alignment(horizontal="center")
 
-    for t in short_terms:
-        ws1.append([
-            t["asset"],
-            t["date_acquired"],
-            t["date_sold"],
-            t["proceeds"],
-            t["cost_basis"],
+    row = 5
+
+    # ------------------------------------------------------------
+    # Checkbox block builder
+    # ------------------------------------------------------------
+    def write_checkboxes(title, boxes, start_row):
+        r = start_row
+        ws.merge_cells(f"A{r}:H{r}")
+        ws[f"A{r}"] = title
+        ws[f"A{r}"].font = Font(size=14, bold=True)
+        r += 2
+
+        for label in boxes:
+            ws.merge_cells(f"A{r}:H{r}")
+            ws[f"A{r}"] = f"[ ] {label}"
+            ws[f"A{r}"].alignment = Alignment(vertical="center")
+            r += 1
+
+        return r + 1
+
+    # ------------------------------------------------------------
+    # Table header builder
+    # ------------------------------------------------------------
+    def write_table_header(start_row):
+        r = start_row
+
+        headers = [
+            "1 (a) Description of property",
+            "1 (b) Date acquired",
+            "1 (c) Date sold",
+            "1 (d) Proceeds",
+            "1 (e) Cost or other basis",
+            "1 (f) Code(s)",
+            "1 (g) Adjustment",
+            "1 (h) Gain or (loss)",
+        ]
+
+        ws.append(headers)
+        for col in range(1, 9):
+            header_style(ws.cell(row=r, column=col))
+            ws.row_dimensions[r].height = 28
+
+        return r + 1
+
+    # ------------------------------------------------------------
+    # Table rows builder
+    # ------------------------------------------------------------
+    def write_table_rows(rows, start_row):
+        r = start_row
+        for t in rows:
+            ws.append([
+                t["asset"],
+                t["date_acquired"],
+                t["date_sold"],
+                t["proceeds"],
+                t["cost_basis"],
+                "",
+                "",
+                t["gain_loss"],
+            ])
+            for col in range(1, 9):
+                cell_style(ws.cell(row=r, column=col))
+            ws.row_dimensions[r].height = 18
+            r += 1
+        return r
+
+    # ------------------------------------------------------------
+    # Totals row
+    # ------------------------------------------------------------
+    def write_totals(rows, start_row):
+        r = start_row
+        ws.append([
+            "TOTALS",
             "",
             "",
-            t["gain_loss"],
+            sum(t["proceeds"] for t in rows),
+            sum(t["cost_basis"] for t in rows),
+            "",
+            "",
+            sum(t["gain_loss"] for t in rows),
         ])
+        for col in range(1, 9):
+            c = ws.cell(row=r, column=col)
+            cell_style(c)
+            c.font = Font(bold=True)
+        ws.row_dimensions[r].height = 20
+        return r + 2
 
-    for row in ws1.iter_rows(min_row=3):
-        for cell in row:
-            cell_style(cell)
+    # ------------------------------------------------------------
+    # Short-term section
+    # ------------------------------------------------------------
+    row = write_checkboxes(
+        "Part I — Short-Term Capital Gains and Losses",
+        [
+            "(A) Short-term transactions reported on Form 1099-B (basis reported)",
+            "(B) Short-term transactions reported on Form 1099-B (basis NOT reported)",
+            "(C) Short-term transactions NOT reported on Form 1099-B/1099-DA",
+            "(G) Short-term transactions reported on Form 1099-DA (basis reported)",
+            "(H) Short-term transactions reported on Form 1099-DA (basis NOT reported)",
+            "(I) Short-term digital asset transactions not reported on 1099-B/1099-DA",
+        ],
+        row
+    )
 
-    # -----------------------------
-    # Sheet 2 — Long-Term
-    # -----------------------------
-    ws2 = wb.create_sheet("Long-Term")
+    row = write_table_header(row)
+    row = write_table_rows(short_terms, row)
+    row = write_totals(short_terms, row)
 
-    ws2["A1"] = "Form 8949 — Long-Term Capital Gains and Losses"
-    ws2["A1"].font = Font(size=16, bold=True)
-    ws2.merge_cells("A1:H1")
+    # ------------------------------------------------------------
+    # Long-term section
+    # ------------------------------------------------------------
+    row = write_checkboxes(
+        "Part II — Long-Term Capital Gains and Losses",
+        [
+            "(D) Long-term transactions reported on Form 1099-B (basis reported)",
+            "(E) Long-term transactions reported on Form 1099-B (basis NOT reported)",
+            "(F) Long-term transactions NOT reported on Form 1099-B/1099-DA",
+            "(J) Long-term transactions reported on Form 1099-DA (basis reported)",
+            "(K) Long-term transactions reported on Form 1099-DA (basis NOT reported)",
+            "(L) Long-term digital asset transactions not reported on 1099-B/1099-DA",
+        ],
+        row
+    )
 
-    ws2.append(headers)
-    for col in range(1, 8+1):
-        header_style(ws2.cell(row=2, column=col))
+    row = write_table_header(row)
+    row = write_table_rows(long_terms, row)
+    row = write_totals(long_terms, row)
 
-    for t in long_terms:
-        ws2.append([
-            t["asset"],
-            t["date_acquired"],
-            t["date_sold"],
-            t["proceeds"],
-            t["cost_basis"],
-            "",
-            "",
-            t["gain_loss"],
-        ])
-
-    for row in ws2.iter_rows(min_row=3):
-        for cell in row:
-            cell_style(cell)
+    # ------------------------------------------------------------
+    # IRS Footer
+    # ------------------------------------------------------------
+    ws.merge_cells(f"A{row}:H{row}")
+    ws[f"A{row}"] = "Form 8949 (2025)"
+    ws[f"A{row}"].alignment = Alignment(horizontal="center")
+    ws[f"A{row}"].font = Font(size=10, italic=True)
 
     wb.save(output_xlsx)
     print(f"Created Excel Form 8949: {output_xlsx}")
-
 
 # ------------------------------------------------------------
 # 5. CLI

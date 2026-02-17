@@ -9,7 +9,9 @@ To use, take the following steps:
 3) Please that file under input/gains.csv
 4) Run "install.sh" to install the app
 5) Execute the script
-6) In the output folder, find filled_8949.pdf
-7) Sanity-check it and upload to the IRS
+6) In the output folder, find form_8949.xlsx
+7) Open the file, auto-adjust row height as needed
+8) Also adjust Page setup to fit width to page
+9) Print as a PDF
 
 USE AT YOUR OWN RISK
